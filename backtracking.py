@@ -1,130 +1,122 @@
-from grafo import grafo
 from data import vehiculos, deposito
-import networkx as nx
-# CREAR GRAFO NETWORKX
+from voraz import buscar_camino_optimo
 
-G = nx.Graph()
-
-for origen in grafo:
-    for destino in grafo[origen]:
-        km = grafo[origen][destino]["km"]
-        G.add_edge(origen, destino, km=km)
-        
-# LÍMITE DE BACKTRACKING
 LIMITE_CLIENTES = 8
 
-# BACKTRACKING RECURSIVO
 
 
-def backtracking(
-    actual,
-    clientes_restantes,
-    ruta_actual,
-    distancia_actual,
-    mejor
-):
-    # CASO BASE: ya visitamos todos los clientes
-    if len(clientes_restantes) == 0:
 
-        try:
-            camino_regreso = nx.shortest_path(
-                G, source=actual, target=deposito, weight="km"
-            )
-            distancia_regreso = nx.shortest_path_length(
-                G, source=actual, target=deposito, weight="km"
-            )
+def _backtracking(actual, clientes_restantes, ruta_actual, costo_actual, mejor):
+    # CASO BASE: todos los clientes fueron visitados
+    if not clientes_restantes:
+        camino_regreso, costo_regreso = buscar_camino_optimo(actual, deposito)
 
-            ruta_final     = ruta_actual + camino_regreso[1:]
-            distancia_final = distancia_actual + distancia_regreso
+        if camino_regreso is None:
+            return
 
-            # guardar si es mejor que la actual
-            if distancia_final < mejor["distancia"]:
-                mejor["distancia"] = distancia_final
-                mejor["ruta"]      = ruta_final
+        costo_total = costo_actual + costo_regreso
+        ruta_final  = ruta_actual + camino_regreso[1:]
 
-        except nx.NetworkXNoPath:
-            pass
+        if costo_total < mejor["costo"]:
+            mejor["costo"] = costo_total
+            mejor["ruta"]  = ruta_final
 
         return
 
-    # PODA: si ya superamos la mejor distancia conocida, no seguir 
-    if distancia_actual >= mejor["distancia"]:
+    # PODA: rama ya más cara que la mejor solución conocida
+    if costo_actual >= mejor["costo"]:
         return
 
-    # PROBAR CADA CLIENTE RESTANTE COMO SIGUIENTE DESTINO 
+    # EXPLORAR cada cliente restante como próximo destino
     for cliente in clientes_restantes:
+        camino, costo_tramo = buscar_camino_optimo(actual, cliente)
 
-        try:
-            camino = nx.shortest_path(
-                G, source=actual, target=cliente, weight="km"
-            )
-            distancia_camino = nx.shortest_path_length(
-                G, source=actual, target=cliente, weight="km"
-            )
-
-            nuevos_restantes = [c for c in clientes_restantes if c != cliente]
-
-            # llamada recursiva
-            backtracking(
-                cliente,
-                nuevos_restantes,
-                ruta_actual + camino[1:],
-                distancia_actual + distancia_camino,
-                mejor
-            )
-
-        except nx.NetworkXNoPath:
+        if camino is None:
             continue
 
-def construir_rutas_backtracking():
+        nuevos_restantes = [c for c in clientes_restantes if c != cliente]
 
+        _backtracking(
+            cliente,
+            nuevos_restantes,
+            ruta_actual + camino[1:],
+            costo_actual + costo_tramo,
+            mejor
+        )
+
+
+
+
+def _ruta_nvoraz(clientes):
+    no_visitados = list(clientes)
+    ruta         = [deposito]
+    costo_total  = 0
+    actual       = deposito
+
+    while no_visitados:
+        mejor_cliente = None
+        mejor_camino  = None
+        mejor_costo   = float("inf")
+
+        for cliente in no_visitados:
+            camino, costo = buscar_camino_optimo(actual, cliente)
+            if camino is not None and costo < mejor_costo:
+                mejor_costo   = costo
+                mejor_cliente = cliente
+                mejor_camino  = camino
+
+        if mejor_cliente is None:
+            break
+
+        ruta        += mejor_camino[1:]
+        costo_total += mejor_costo
+        no_visitados.remove(mejor_cliente)
+        actual = mejor_cliente
+
+    # Regreso al depósito
+    camino_regreso, costo_regreso = buscar_camino_optimo(actual, deposito)
+    if camino_regreso:
+        ruta        += camino_regreso[1:]
+        costo_total += costo_regreso
+
+    return ruta, costo_total
+
+
+def construir_rutas_backtracking():
 
     for vehiculo in vehiculos:
 
         if "clientes" not in vehiculo or not vehiculo["clientes"]:
-            vehiculo["ruta_backtracking"]    = []
+            vehiculo["ruta_backtracking"]      = []
             vehiculo["distancia_backtracking"] = 0
             continue
 
         clientes = [c["nombre"] for c in vehiculo["clientes"]]
 
-        # FALLBACK VORAZ si hay demasiados clientes 
+        # ── Fallback si supera el límite ──────────────────────────
         if len(clientes) > LIMITE_CLIENTES:
             print(
-                f"  [!] Vehículo {vehiculo['id']} tiene {len(clientes)} clientes. "
-                f"Se usa ruta voraz (límite backtracking = {LIMITE_CLIENTES})."
+                f"  [!] Vehículo {vehiculo['id']} tiene {len(clientes)} clientes "
+                f"(límite backtracking = {LIMITE_CLIENTES}). "
+                f"Se aplica voraz."
             )
-            vehiculo["ruta_backtracking"]    = vehiculo.get("ruta", [])
-            vehiculo["distancia_backtracking"] = _calcular_distancia_ruta(vehiculo["ruta_backtracking"])
+            ruta, costo = _ruta_nvoraz(clientes)
+            vehiculo["ruta_backtracking"]      = ruta
+            vehiculo["distancia_backtracking"] = costo
             continue
 
         mejor = {
-            "ruta":      [],
-            "distancia": float("inf")
+            "ruta":  [],
+            "costo": float("inf")
         }
 
-        # iniciar backtracking desde el depósito
-        backtracking(
-            deposito,
-            clientes,
-            [deposito],
-            0,
-            mejor
+        _backtracking(
+            actual             = deposito,
+            clientes_restantes = clientes,
+            ruta_actual        = [deposito],
+            costo_actual       = 0,
+            mejor              = mejor
         )
 
-        vehiculo["ruta_backtracking"]    = mejor["ruta"]
-        vehiculo["distancia_backtracking"] = mejor["distancia"]
-
-
-
-
-def _calcular_distancia_ruta(ruta):
-    total = 0
-    for i in range(len(ruta) - 1):
-        try:
-            total += nx.shortest_path_length(
-                G, source=ruta[i], target=ruta[i + 1], weight="km"
-            )
-        except (nx.NetworkXNoPath, nx.NodeNotFound):
-            pass
-    return total
+        vehiculo["ruta_backtracking"]      = mejor["ruta"]
+        vehiculo["distancia_backtracking"] = mejor["costo"]

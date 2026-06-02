@@ -6,7 +6,6 @@ from data import clientes, vehiculos, catalogo_productos
 from grafo import grafo, nodos, regiones, avenidas, deposito
 from prioridades import asignar_prioridades
 from mochila import asignar_clientes_a_vehiculos
-from voraz import construir_rutas_voraz
 from backtracking import construir_rutas_backtracking
 from dinamica import estadisticas
 
@@ -167,10 +166,6 @@ while pendientes:
             print(f"      Vehículo {v['id']}: {len(v['clientes'])} clientes | "
                   f"peso {v['peso_usado']}/{v['peso_max']} kg | "
                   f"vol {v['volumen_usado']}/{v['volumen_max']}")
- 
-    #  Voraz 
-    print(f"\n  [2] Voraz — construyendo rutas por menor costo (km × tráfico)...")
-    construir_rutas_voraz()
  
     # Backtracking 
     print(f"\n  [3] Backtracking — buscando mejor orden de visita...")
